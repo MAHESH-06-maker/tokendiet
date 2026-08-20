@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TokenDiet RAG — Adaptive Context Compression</title>
+  <meta name="description" content="TokenDiet RAG: A middleware that compresses retrieved context before sending it to an LLM, reducing tokens while preserving accuracy." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<!-- ── Animated background ──────────────────────────────────── -->
+<div class="bg-orbs" aria-hidden="true">
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+</div>
+
+<!-- ── Header ────────────────────────────────────────────────── -->
+<header class="site-header">
+  <div class="header-inner">
+    <div class="logo-group">
+      <div class="logo-icon" aria-hidden="true">🥗</div>
+      <div>
+        <h1 class="site-title">TokenDiet RAG</h1>
+        <p class="site-subtitle">Adaptive context compression middleware</p>
+      </div>
+    </div>
+    <div class="header-badges">
+      <span class="badge" id="db-badge" title="Database status">
+        <span class="badge-dot" id="db-dot"></span>
+        DB <span id="db-status">checking…</span>
+      </span>
+      <span class="badge" id="mode-badge" title="LLM mode">
+        <span class="badge-dot mode-dot"></span>
+        <span id="llm-mode">checking…</span>
+      </span>
+    </div>
+  </div>
+</header>
+
+<main class="main-container">
+
+  <!-- ── Top grid: Upload + Query ────────────────────────────── -->
+  <div class="top-grid">
+
+    <!-- Upload Card -->
+    <section class="card" id="upload-section" aria-label="Document Upload">
+      <div class="card-header">
+        <span class="card-icon">📄</span>
+        <h2 class="card-title">Upload Document</h2>
+      </div>
+      <div class="card-body">
+        <label class="drop-zone" id="drop-zone" for="file-input">
+          <div class="drop-zone-icon">☁️</div>
+          <p class="drop-zone-text">Drop a PDF or TXT here</p>
+          <p class="drop-zone-hint">or click to browse</p>
+          <input type="file" id="file-input" accept=".pdf,.txt" hidden />
+        </label>
+        <div id="file-name-display" class="file-name-display hidden"></div>
+        <button class="btn btn-primary btn-block" id="upload-btn" disabled>
+          <span class="btn-icon">⬆️</span> Upload &amp; Index
+        </button>
+        <div id="upload-status" class="status-box hidden"></div>
+      </div>
+    </section>
+
+    <!-- Query Card -->
+    <section class="card" id="query-section" aria-label="Ask a Question">
+      <div class="card-header">
+        <span class="card-icon">🔍</span>
+        <h2 class="card-title">Ask a Question</h2>
+      </div>
+      <div class="card-body">
+        <label class="field-label" for="query-input">Your question</label>
+        <textarea
+          id="query-input"
+          class="field-textarea"
+          rows="3"
+          placeholder="What is the main finding regarding temperature?"
+        ></textarea>
+
+        <div class="field-row">
+          <div class="field-group">
+            <label class="field-label" for="compression-mode">Mode</label>
+            <select id="compression-mode" class="field-select">
+              <option value="auto">🤖 Auto</option>
+              <option value="always">⚡ Always compress</option>
+              <option value="bypass">🚫 Bypass</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="max-tokens">Max tokens</label>
+            <input type="number" id="max-tokens" class="field-input" value="900" min="100" max="8000" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="top-k">Top-K chunks</label>
+            <input type="number" id="top-k" class="field-input" value="5" min="1" max="20" />
+          </div>
+        </div>
+
+        <div class="btn-cluster">
+          <button class="btn btn-primary" id="ask-btn">
+            <span class="btn-icon">💬</span> Ask
+          </button>
+          <button class="btn btn-secondary" id="compare-btn">
+            <span class="btn-icon">⚖️</span> Run Comparison
+          </button>
+        </div>
+        <p class="hint-text">
+          Comparison mode runs both pipelines and is for evaluation only.
+        </p>
+      </div>
+    </section>
+
+  </div><!-- /top-grid -->
+
+  <!-- ── Loading overlay ─────────────────────────────────────── -->
+  <div class="loading-bar hidden" id="loading-bar" role="status" aria-live="polite">
+    <div class="loading-bar-inner"></div>
+    <span class="loading-text" id="loading-text">Processing…</span>
+  </div>
+
+  <!-- ── Answer + Citations ───────────────────────────────────── -->
+  <section class="card hidden" id="answer-section" aria-label="Answer">
+    <div class="card-header">
+      <span class="card-icon">💡</span>
+      <h2 class="card-title">Answer</h2>
+      <div class="card-badges">
+        <span class="pill pill-blue" id="mode-used-pill"></span>
+        <span class="pill pill-yellow" id="demo-pill" style="display:none">🔬 Demo Mode</span>
+      </div>
+    </div>
+    <div class="card-body">
+      <div id="answer-text" class="answer-text"></div>
+      <div id="citations-box" class="citations-box hidden">
+        <h3 class="citations-title">📎 Citations</h3>
+        <div id="citations-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Explanation box ──────────────────────────────────────── -->
+  <div id="explanation-box" class="explanation-box hidden">
+    <span class="explanation-icon">ℹ️</span>
+    <span id="explanation-text"></span>
+  </div>
+
+  <!-- ── Metrics ──────────────────────────────────────────────── -->
+  <section class="metrics-section hidden" id="metrics-section" aria-label="Performance Metrics">
+    <h2 class="section-title">📊 Performance Metrics</h2>
+    <div class="metrics-grid">
+      <div class="metric-card" id="m-original-tokens">
+        <div class="metric-label">Original Tokens</div>
+        <div class="metric-value" id="val-original-tokens">—</div>
+      </div>
+      <div class="metric-card highlight" id="m-compressed-tokens">
+        <div class="metric-label">Compressed Tokens</div>
+        <div class="metric-value" id="val-compressed-tokens">—</div>
+      </div>
+      <div class="metric-card accent" id="m-tokens-saved">
+        <div class="metric-label">Tokens Saved</div>
+        <div class="metric-value" id="val-tokens-saved">—</div>
+      </div>
+      <div class="metric-card accent" id="m-ratio">
+        <div class="metric-label">Compression Ratio</div>
+        <div class="metric-value" id="val-ratio">—</div>
+      </div>
+      <div class="metric-card" id="m-retrieval-lat">
+        <div class="metric-label">Retrieval Latency</div>
+        <div class="metric-value" id="val-retrieval-lat">—</div>
+      </div>
+      <div class="metric-card" id="m-compression-lat">
+        <div class="metric-label">Compression Latency</div>
+        <div class="metric-value" id="val-compression-lat">—</div>
+      </div>
+      <div class="metric-card" id="m-llm-lat">
+        <div class="metric-label">LLM Latency</div>
+        <div class="metric-value" id="val-llm-lat">—</div>
+      </div>
+      <div class="metric-card" id="m-total-lat">
+        <div class="metric-label">Total Latency</div>
+        <div class="metric-value" id="val-total-lat">—</div>
+      </div>
+      <div class="metric-card" id="m-fallback">
+        <div class="metric-label">Fallback Used</div>
+        <div class="metric-value" id="val-fallback">—</div>
+      </div>
+    </div>
+
+    <!-- Token budget bar -->
+    <div class="token-bar-wrap">
+      <div class="token-bar-label">
+        <span>Token budget</span>
+        <span id="token-bar-stats"></span>
+      </div>
+      <div class="token-bar-track">
+        <div class="token-bar-fill" id="token-bar-fill" style="width:0%"></div>
+        <div class="token-bar-saved" id="token-bar-saved" style="width:0%"></div>
+      </div>
+      <div class="token-bar-legend">
+        <span class="legend-item"><span class="legend-dot used"></span>Used</span>
+        <span class="legend-item"><span class="legend-dot saved"></span>Saved</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Context comparison ───────────────────────────────────── -->
+  <section class="context-section hidden" id="context-section" aria-label="Context Comparison">
+    <h2 class="section-title">🔀 Context Comparison</h2>
+    <div class="context-grid">
+      <div class="context-panel">
+        <div class="context-panel-header">
+          <span class="panel-title">Original Context</span>
+          <span class="panel-badge" id="original-token-badge"></span>
+        </div>
+        <div class="context-body" id="original-context-body"></div>
+      </div>
+      <div class="context-panel">
+        <div class="context-panel-header">
+          <span class="panel-title">Compressed Context</span>
+          <span class="panel-badge compressed-badge" id="compressed-token-badge"></span>
+        </div>
+        <div class="context-body" id="compressed-context-body"></div>
+      </div>
+    </div>
+    <div class="context-legend">
+      <span class="legend-item"><span class="legend-dot selected"></span>Selected (green)</span>
+      <span class="legend-item"><span class="legend-dot removed"></span>Removed (red/grey)</span>
+    </div>
+  </section>
+
+  <!-- ── Comparison results (shown only after /api/compare) ──── -->
+  <section class="comparison-section hidden" id="comparison-section" aria-label="Comparison Results">
+    <h2 class="section-title">⚖️ Baseline vs TokenDiet</h2>
+    <p class="comparison-note">
+      Comparison mode runs both pipelines only for evaluation; normal mode runs one selected pipeline.
+    </p>
+    <div class="comparison-grid">
+      <div class="comparison-col">
+        <h3 class="comparison-col-title">📋 Baseline</h3>
+        <div id="cmp-baseline-content"></div>
+      </div>
+      <div class="comparison-col">
+        <h3 class="comparison-col-title">🥗 TokenDiet</h3>
+        <div id="cmp-tokendiet-content"></div>
+      </div>
+    </div>
+    <div class="comparison-summary" id="comparison-summary"></div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <p>TokenDiet RAG MVP — Built for demonstration. DEMO_MODE active when no LLM API key is set.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
